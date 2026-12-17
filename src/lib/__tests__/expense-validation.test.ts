@@ -77,5 +77,5 @@ function parse(overrides: Record<string, unknown> = {}) {
 function issueAt(result: ReturnType<typeof parse>, path: string) {
   assert.equal(result.success, false);
   if (result.success) return undefined;
-  return result.error.issues.find((issue) => issue.path.join(".") === path);
+  return result.error.issues.find((issue: { path: (string | number)[] }) => issue.path.join(".") === path);
 }

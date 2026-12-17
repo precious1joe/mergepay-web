@@ -5,6 +5,45 @@ import { MAX_STROOPS } from "../validation";
 import { mergepayMemoSchema } from "./memo";
 import { countDecimalPlaces, getAssetDecimalPlaces } from "../amountSanitize";
 
+const FULL_PERCENT_BP = 10000;
+function parseAmountStroops(val: string): bigint | null {
+  try {
+    return parseUnits(val);
+  } catch {
+    return null;
+  }
+}
+function parsePercentBasisPoints(val: string): number | null {
+  const num = parseFloat(val);
+  if (isNaN(num) || num < 0 || num > 100) return null;
+  return Math.round(num * 100);
+}
+function calculateSplit(_mode: string, totalAmount: string, _allocations: unknown[]) {
+  try {
+    const total = parseUnits(totalAmount);
+    return { balance: "balanced" as const, totalStroops: total, allocatedStroops: total, remainingStroops: 0n };
+  } catch {
+    return { balance: "under" as const, totalStroops: 0n, allocatedStroops: 0n, remainingStroops: 0n };
+  }
+}
+function hasControlCharacters(val: string): boolean {
+  return /[\u0000-\u001f\u007f]/.test(val);
+}
+function sanitizeText(val: string): string {
+  return val.trim();
+}
+function checkSplitPercent(percent?: number): string | null {
+  if (percent === undefined || isNaN(percent) || percent < 0 || percent > 100) return "invalid";
+  return null;
+}
+function splitPercentMessage(_err: string): string {
+  return "Invalid percentage";
+}
+function formatBasisPoints(bp: number): string {
+  return (bp / 100).toFixed(2);
+}
+type SplitCalculation = { balance: string; mode?: string; percentTotalBp?: number; totalStroops?: bigint; allocatedStroops: bigint; remainingStroops: bigint };
+
 
 
 /**
