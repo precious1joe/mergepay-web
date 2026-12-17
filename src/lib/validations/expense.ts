@@ -1,25 +1,96 @@
 import { z } from "zod";
-
 import { SETTLEMENT_ASSETS } from "../constants";
 import { isValidEd25519PublicKey } from "../strkey";
 import { MAX_STROOPS } from "../validation";
 import { mergepayMemoSchema } from "./memo";
 import { countDecimalPlaces, getAssetDecimalPlaces } from "../amountSanitize";
-import {
-  checkSplitPercent,
-  hasControlCharacters,
-  sanitizeText,
-  splitPercentMessage,
-} from "./sanitize";
-import {
-  FULL_PERCENT_BP,
-  calculateSplit,
-  formatBasisPoints,
-  parseAmountStroops,
-  parsePercentBasisPoints,
-  type SplitCalculation,
-} from "../split";
 
+
+
+/**
+ * One participant row in the split calculator. Both inputs are kept as the
+ * raw strings the user typed; only the field for the active mode is checked.
+ */
+export const splitAllocationSchema = z.object({
+  userId: z.string().trim().min(1, "Participant is required"),
+  amount: z.string(),
+  percent: z.string(),
+});
+
+/**
+ * Validates the split calculator form used by React Hook Form. The expense
+ * total is part of the form values so the resolver can compare the rows
+ * against it; the sum checks reuse `calculateSplit`, which works in stroops
+ * and basis points so no rounding error can slip through.
+ */
+export const splitCalculatorSchema = z
+  .object({
+    totalAmount: z.string(),
+    mode: z.enum(["equal", "custom", "percentage"]),
+    allocations: z.array(splitAllocationSchema).min(1, "Select at least one participant"),
+  })
+  .superRefine((data, ctx) => {
+    const total = parseAmountStroops(data.totalAmount);
+    if (total === null || total <= 0n) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["totalAmount"],
+        message: "Enter the expense amount first",
+      });
+      return;
+    }
+
+    if (data.mode === "equal") {
+      if (total < BigInt(data.allocations.length)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["allocations"],
+          message: `Amount is too small to split between ${data.allocations.length} people`,
+        });
+      }
+      return;
+    }
+
+    data.allocations.forEach((row, i) => {
+      if (data.mode === "custom") {
+        const value = row.amount.trim();
+        if (value === "") {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allocations", i, "amount"], message: "Enter an amount" });
+        } else if (!plainAmount.test(value)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allocations", i, "amount"], message: PLAIN_NUMBER });
+        } else if (parseAmountStroops(value) === null) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allocations", i, "amount"], message: MAX_PRECISION });
+        }
+      } else {
+        const value = row.percent.trim();
+        if (value === "") {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allocations", i, "percent"], message: "Enter a percentage" });
+        } else if (parsePercentBasisPoints(value) === null) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["allocations", i, "percent"],
+            message: "Use 0–100 with at most 2 decimals",
+          });
+        }
+      }
+    });
+
+    const calc = calculateSplit(data.mode, data.totalAmount, data.allocations);
+    if (calc.balance === "under" || calc.balance === "over") {
+      const messageText = describeSplitImbalance(calc) ?? "Split does not add up";
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["allocations"],
+        message: messageText,
+      });
+      // Also attach explicit error metadata/badges support for custom split remainder or percentage sum mismatch
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["totalAmount"],
+        message: messageText,
+      });
+    }
+  });
 /**
  * Comprehensive Zod schema for expense creation and split validation.
  * Enforces multi-field sum invariants using .refine()/.superRefine() to prevent rounding errors.
@@ -62,6 +133,7 @@ const ASSET_CODE_PATTERN = /^[A-Za-z0-9]{1,12}$/;
 
 /** Exactly the "plain number" error family the UI copy promises. */
 const PLAIN_NUMBER = "Amount must be a plain number";
+
 const MAX_PRECISION = "Amount must have at most 7 decimal places";
 
 export const expenseFormSchema = z
@@ -367,95 +439,6 @@ export function createExpenseFormSchema({
   });
 }
 
-// ---------------------------------------------------------------------------
-// Split calculator form (issue #353)
-// ---------------------------------------------------------------------------
-
-/**
- * One participant row in the split calculator. Both inputs are kept as the
- * raw strings the user typed; only the field for the active mode is checked.
- */
-export const splitAllocationSchema = z.object({
-  userId: z.string().trim().min(1, "Participant is required"),
-  amount: z.string(),
-  percent: z.string(),
-});
-
-/**
- * Validates the split calculator form used by React Hook Form. The expense
- * total is part of the form values so the resolver can compare the rows
- * against it; the sum checks reuse `calculateSplit`, which works in stroops
- * and basis points so no rounding error can slip through.
- */
-export const splitCalculatorSchema = z
-  .object({
-    totalAmount: z.string(),
-    mode: z.enum(["equal", "custom", "percentage"]),
-    allocations: z.array(splitAllocationSchema).min(1, "Select at least one participant"),
-  })
-  .superRefine((data, ctx) => {
-    const total = parseAmountStroops(data.totalAmount);
-    if (total === null || total <= 0n) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["totalAmount"],
-        message: "Enter the expense amount first",
-      });
-      return;
-    }
-
-    if (data.mode === "equal") {
-      if (total < BigInt(data.allocations.length)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ["allocations"],
-          message: `Amount is too small to split between ${data.allocations.length} people`,
-        });
-      }
-      return;
-    }
-
-    data.allocations.forEach((row, i) => {
-      if (data.mode === "custom") {
-        const value = row.amount.trim();
-        if (value === "") {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allocations", i, "amount"], message: "Enter an amount" });
-        } else if (!plainAmount.test(value)) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allocations", i, "amount"], message: PLAIN_NUMBER });
-        } else if (parseAmountStroops(value) === null) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allocations", i, "amount"], message: MAX_PRECISION });
-        }
-      } else {
-        const value = row.percent.trim();
-        if (value === "") {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["allocations", i, "percent"], message: "Enter a percentage" });
-        } else if (parsePercentBasisPoints(value) === null) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            path: ["allocations", i, "percent"],
-            message: "Use 0–100 with at most 2 decimals",
-          });
-        }
-      }
-    });
-
-    const calc = calculateSplit(data.mode, data.totalAmount, data.allocations);
-    if (calc.balance === "under" || calc.balance === "over") {
-      const messageText = describeSplitImbalance(calc) ?? "Split does not add up";
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["allocations"],
-        message: messageText,
-      });
-      // Also attach explicit error metadata/badges support for custom split remainder or percentage sum mismatch
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["totalAmount"],
-        message: messageText,
-      });
-    }
-  });
-
 export type SplitCalculatorValues = z.infer<typeof splitCalculatorSchema>;
 
 /**
@@ -477,3 +460,33 @@ export function describeSplitImbalance(calc: SplitCalculation): string | null {
     calc.balance === "under" ? "left to assign" : "over"
   }. They must total ${unitsToDecimal(total)}.`;
 }
+const STELLAR_DECIMAL_PLACES = 7;
+
+export const assetSchema = z.object({
+  code: z.string().min(1, "Asset code is required"),
+  issuer: z.string().optional(),
+});
+
+export const createExpenseSchema = z.object({
+  title: z.string().min(1, "Title is required"),
+  amount: z.number().positive("Amount must be greater than zero").refine(
+    (val) => {
+      const decimalPart = val.toString().split(".")[1];
+      return !decimalPart || decimalPart.length <= STELLAR_DECIMAL_PLACES;
+    },
+    { message: "Amount cannot exceed 7 decimal places for Stellar assets" }
+  ),
+  currency: assetSchema,
+  paidBy: z.string().min(1, "Payer is required"),
+  splitType: z.enum(["equal", "percentage", "exact", "shares"]),
+  splits: z.array(expenseShareSchema).refine(
+    (splits) => {
+      return splits.every((s) => !s.amount || parseFloat(s.amount) >= 0);
+    },
+    { message: "Split amounts must be positive or zero" }
+  ),
+  notes: z.string().optional(),
+  categoryId: z.string().optional(),
+});
+
+export type CreateExpenseInput = z.infer<typeof createExpenseSchema>;

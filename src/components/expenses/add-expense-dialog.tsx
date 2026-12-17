@@ -685,7 +685,10 @@ export function AddExpenseDialog({
           )}
         </div>
 
-        <ParticipantPicker members={members} selected={participants} onChange={setParticipants} />
+        <div>
+          <ParticipantPicker members={members} selected={participants} onChange={(next) => { setParticipants(next); markTouched("shares"); }} />
+          <FieldError id="expense-participants-error">{getError("shares")}</FieldError>
+        </div>
 
         <SplitCalculator
           key={calculatorKey}
