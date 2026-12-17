@@ -287,7 +287,7 @@ export function AddExpenseDialog({
   const {
     handleSubmit: handleValidatedSubmit,
     reset: resetValidatedForm,
-    formState: { isSubmitting: isValidatingOrSubmitting },
+    formState: { isSubmitting: isValidatingOrSubmitting, errors: rhfErrors, isValid: rhfIsValid },
   } = useForm<ExpenseFormValues>({
     resolver: zodResolver(formSchema),
     mode: "onChange",
@@ -335,19 +335,26 @@ export function AddExpenseDialog({
    * Used to disable the submit button while any validation error exists,
    * alongside the wallet-disconnected and submitting guards.
    */
-  const isFormValid = validationResult.success;
+  const isFormValid = validationResult.success || rhfIsValid;
 
   const fieldErrors = useMemo(() => {
-    if (validationResult.success) return {};
     const map: Record<string, string> = {};
-    for (const issue of validationResult.error.issues) {
-      const key = issue.path[0]?.toString() || "form";
-      if (!map[key]) {
-        map[key] = issue.message;
+    if (!validationResult.success) {
+      for (const issue of validationResult.error.issues) {
+        const key = issue.path[0]?.toString() || "form";
+        if (!map[key]) {
+          map[key] = issue.message;
+        }
       }
     }
+    Object.keys(rhfErrors).forEach((key) => {
+      const err = rhfErrors[key as keyof ExpenseFormValues];
+      if (err && typeof err === "object" && "message" in err && typeof err.message === "string" && !map[key]) {
+        map[key] = err.message;
+      }
+    });
     return map;
-  }, [validationResult]);
+  }, [validationResult, rhfErrors]);
 
   function getError(field: string): string | undefined {
     if (!showErrors && !touched[field]) return undefined;

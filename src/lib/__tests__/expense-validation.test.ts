@@ -136,4 +136,40 @@ describe("expense creation validation contract", () => {
     }
     assert.equal(parse({ amount: "922337203685.4775808" }).success, false);
   });
+
+  it("rejects negative amounts, precision overflows, invalid Stellar public keys, and malformed split totals", () => {
+    // Negative amounts
+    const negRes = parse({ amount: "-5" });
+    assert.equal(negRes.success, false);
+
+    // Precision overflows (>7 decimal places)
+    const precRes = parse({ amount: "10.12345678" });
+    assert.equal(precRes.success, false);
+
+    // Invalid Stellar public keys in issuer
+    const badKeyRes = parse({ assetCode: "USDC", assetIssuer: "INVALID_KEY" });
+    assert.equal(badKeyRes.success, false);
+
+    // Malformed custom split totals (does not equal total amount)
+    const badCustomSplit = parse({
+      amount: "100",
+      splitType: "custom",
+      shares: [
+        { userId: "user-a", amount: "40" },
+        { userId: "user-b", amount: "50" },
+      ],
+    });
+    assert.equal(badCustomSplit.success, false);
+
+    // Malformed percentage split totals (does not equal 100%)
+    const badPercentSplit = parse({
+      amount: "100",
+      splitType: "percentage",
+      shares: [
+        { userId: "user-a", percent: 40 },
+        { userId: "user-b", percent: 50 },
+      ],
+    });
+    assert.equal(badPercentSplit.success, false);
+  });
 });
