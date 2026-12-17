@@ -42,7 +42,7 @@ function splitPercentMessage(_err: string): string {
 function formatBasisPoints(bp: number): string {
   return (bp / 100).toFixed(2);
 }
-type SplitCalculation = { balance: string; mode?: string; percentTotalBp?: number; totalStroops?: bigint; allocatedStroops: bigint; remainingStroops: bigint };
+type SplitCalculation = { balance: string; mode?: string; percentTotalBp?: number | null; totalStroops?: bigint | null; allocatedStroops: bigint; remainingStroops: bigint };
 
 
 

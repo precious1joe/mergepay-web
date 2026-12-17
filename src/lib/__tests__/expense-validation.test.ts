@@ -70,6 +70,11 @@ const groupExpenseSchema = createExpenseFormSchema({
   supportedAssets: SETTLEMENT_ASSETS,
 });
 
+const createExpenseFormSchemaTest = createExpenseFormSchema({
+  memberIds,
+  supportedAssets: SETTLEMENT_ASSETS,
+});
+
 function parse(overrides: Record<string, unknown> = {}) {
   return groupExpenseSchema.safeParse({ ...validExpense, ...overrides });
 }
