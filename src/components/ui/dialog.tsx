@@ -52,6 +52,7 @@ export function Dialog({
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
+        aria-label={title ? `Dialog: ${title}` : "Dialog"}
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
