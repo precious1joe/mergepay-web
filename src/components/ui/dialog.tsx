@@ -6,6 +6,7 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { useDialogFocus } from "./useDialogFocus";
+import { useDialogAccessibility } from "@/lib/hooks/use-dialog-accessibility";
 
 export interface DialogProps {
   open: boolean;
@@ -34,6 +35,7 @@ export function Dialog({
   const descriptionId = useId();
 
   useDialogFocus({ open, onClose, panelRef: dialogRef, contentRef, dismissible });
+  useDialogAccessibility({ isOpen: open, onClose, containerRef: dialogRef });
 
   if (!open) return null;
 
