@@ -302,11 +302,6 @@ export function AddExpenseDialog({
     reValidateMode: "onChange",
     defaultValues: formValues,
   });
-    resolver: zodResolver(formSchema),
-    mode: "onChange",
-    reValidateMode: "onChange",
-    defaultValues: formValues,
-  });
 
   // Mirror state changes to RHF for validation checks.
   useEffect(() => {
