@@ -1,25 +1,20 @@
 import { z } from "zod";
-
-import { SETTLEMENT_ASSETS } from "../constants";
 import { isValidEd25519PublicKey } from "../strkey";
+import { SETTLEMENT_ASSETS } from "../constants";
 import { MAX_STROOPS } from "../validation";
 import { mergepayMemoSchema } from "./memo";
 import { countDecimalPlaces, getAssetDecimalPlaces } from "../amountSanitize";
-import {
-  checkSplitPercent,
-  hasControlCharacters,
-  sanitizeText,
-  splitPercentMessage,
-} from "./sanitize";
-import {
-  FULL_PERCENT_BP,
-  calculateSplit,
-  formatBasisPoints,
-  parseAmountStroops,
-  parsePercentBasisPoints,
-  type SplitCalculation,
-} from "../split";
 
+
+
+/**
+ * Stellar asset codes are 1–12 alphanumeric characters (XLM, USDC, …).
+ * Anything longer or containing symbols cannot exist on the network.
+ */
+const ASSET_CODE_PATTERN = /^[A-Za-z0-9]{1,12}$/;
+
+/** Exactly the "plain number" error family the UI copy promises. */
+const PLAIN_NUMBER = "Amount must be a plain number";
 /**
  * Comprehensive Zod schema for expense creation and split validation.
  * Enforces multi-field sum invariants using .refine()/.superRefine() to prevent rounding errors.
@@ -54,14 +49,6 @@ function unitsToDecimal(units: bigint): string {
 /** Plain decimal amount (integer part + optional fraction), no sign/exponent. */
 const plainAmount = /^\d+(?:\.\d+)?$/;
 
-/**
- * Stellar asset codes are 1–12 alphanumeric characters (XLM, USDC, …).
- * Anything longer or containing symbols cannot exist on the network.
- */
-const ASSET_CODE_PATTERN = /^[A-Za-z0-9]{1,12}$/;
-
-/** Exactly the "plain number" error family the UI copy promises. */
-const PLAIN_NUMBER = "Amount must be a plain number";
 const MAX_PRECISION = "Amount must have at most 7 decimal places";
 
 export const expenseFormSchema = z
@@ -366,10 +353,6 @@ export function createExpenseFormSchema({
     });
   });
 }
-
-// ---------------------------------------------------------------------------
-// Split calculator form (issue #353)
-// ---------------------------------------------------------------------------
 
 /**
  * One participant row in the split calculator. Both inputs are kept as the
