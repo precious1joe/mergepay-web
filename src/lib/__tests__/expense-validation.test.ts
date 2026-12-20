@@ -136,4 +136,13 @@ describe("expense creation validation contract", () => {
     }
     assert.equal(parse({ amount: "922337203685.4775808" }).success, false);
   });
+
+  it("enforces 7 decimal place precision for custom splits", () => {
+    const invalid = parse({
+      splitType: "custom",
+      shares: [{ userId: "user-a", amount: "0.00000001" }, { userId: "user-b", amount: "0.1" }],
+      amount: "0.10000001",
+    });
+    assert.equal(invalid.success, false);
+  });
 });

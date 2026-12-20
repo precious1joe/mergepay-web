@@ -20,6 +20,12 @@ export function CreateGroupDialog({
   open: boolean;
   onClose: () => void;
 }) {
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalAccessibility({
+    isOpen: open,
+    onClose,
+    modalRef,
+  });
   const router = useRouter();
   const create = useCreateGroup();
   const [name, setName] = useState("");
@@ -77,6 +83,7 @@ export function CreateGroupDialog({
   }
 
   return (
+    <div ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="create-group-title" aria-describedby="create-group-desc">
     <Dialog
       open={open}
       onClose={onClose}
@@ -156,5 +163,6 @@ export function CreateGroupDialog({
         </div>
       </form>
     </Dialog>
+    </div>
   );
 }

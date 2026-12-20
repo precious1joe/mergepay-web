@@ -37,7 +37,7 @@ import {
 import { formatAmountInput } from "@/lib/amountInput";
 import { amountSanitizeMessage, getAssetDecimalPlaces, sanitizePastedAmount } from "@/lib/amountSanitize";
 import {
-  createExpenseFormSchema,
+  expenseFormSchema,
   type ExpenseFormValues,
 } from "@/lib/validations/expense";
 import { expenseCreationSchema } from "@/lib/validation";
@@ -75,6 +75,13 @@ export function AddExpenseDialog({
   members: GroupMember[];
   currentUserId: string;
 }) {
+  const modalRef = useRef<HTMLDivElement>(null);
+  useModalAccessibility({
+    isOpen: open,
+    onClose,
+    modalRef,
+    dismissible: !pending,
+  });
   const create = useCreateExpense(groupId);
   const activeAsset = useAssetStore((s) => s.activeAsset);
   const setActiveAsset = useAssetStore((s) => s.setActiveAsset);
@@ -261,7 +268,7 @@ export function AddExpenseDialog({
   }, [splitType, participants, custom, percent]);
 
   const formSchema = useMemo(
-    () => createExpenseFormSchema({ memberIds, supportedAssets: SETTLEMENT_ASSETS }),
+    () => expenseFormSchema({ memberIds, supportedAssets: SETTLEMENT_ASSETS }),
     [memberIds]
   );
 
@@ -288,22 +295,29 @@ export function AddExpenseDialog({
     register,
     handleSubmit: handleValidatedSubmit,
     reset: resetValidatedForm,
-    formState: { isSubmitting: isValidatingOrSubmitting },
+    formState: { errors, isValid: isFormValid },
   } = useForm<ExpenseFormValues>({
     resolver: zodResolver(formSchema),
     mode: "onChange",
     reValidateMode: "onChange",
     defaultValues: formValues,
   });
+    resolver: zodResolver(formSchema),
+    mode: "onChange",
+    reValidateMode: "onChange",
+    defaultValues: formValues,
+  });
 
-  // Most fields keep their existing local state because it also feeds draft
-  // persistence and the split preview. Mirror that exact model into RHF so its
-  // resolver validates the current snapshot on submit.
+  // Mirror state changes to RHF for validation checks.
   useEffect(() => {
     resetValidatedForm(formValues);
   }, [formValues, resetValidatedForm]);
 
-  const pending = create.isPending || submitting || isValidatingOrSubmitting;
+  const pending = create.isPending || submitting;
+
+  function markTouched(field: string) {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  }
 
   /** The amount in stroops, or null while it is empty/invalid. */
   const amountUnits = useMemo(() => {
@@ -327,50 +341,16 @@ export function AddExpenseDialog({
   const rateWarning =
     hasRateOverride && rateDeviationPercent(effectiveRate, marketRate) > 10;
 
-  const validationResult = useMemo(() => {
-    return formSchema.safeParse(formValues);
-  }, [formSchema, formValues]);
-
-  /**
-   * True only when the Zod schema accepts the current form values.
-   * Used to disable the submit button while any validation error exists,
-   * alongside the wallet-disconnected and submitting guards.
-   */
-  const isFormValid = validationResult.success;
-
-  const fieldErrors = useMemo(() => {
-    if (validationResult.success) return {};
-    const map: Record<string, string> = {};
-    for (const issue of validationResult.error.issues) {
-      const key = issue.path[0]?.toString() || "form";
-      if (!map[key]) {
-        map[key] = issue.message;
-      }
-    }
-    return map;
-  }, [validationResult]);
-
-  function getError(field: string): string | undefined {
-    if (!showErrors && !touched[field]) return undefined;
-    return fieldErrors[field];
-  }
-
-  function markTouched(field: string) {
-    setTouched((prev) => ({ ...prev, [field]: true }));
-  }
-
-  const assetError = getError("assetCode") ?? getError("assetIssuer");
-
   function handleInvalidSubmit() {
     setShowErrors(true);
-    setSubmitError(null);
+    setSubmitError("Please fix the errors before submitting");
     toast.error("Please fix the errors before submitting");
   }
 
   async function handleValidSubmit(values: ExpenseFormValues) {
+    if (submitBlocked || create.isPending || submissionLock.current) return;
     setShowErrors(true);
     setSubmitError(null);
-    if (submitBlocked || create.isPending || submissionLock.current) return;
 
     submissionLock.current = true;
     setSubmitting(true);
@@ -447,6 +427,7 @@ export function AddExpenseDialog({
   }
 
   return (
+    <div ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="add-expense-title" aria-describedby="add-expense-desc">
     <Dialog
       open={open}
       onClose={onClose}
@@ -480,45 +461,39 @@ export function AddExpenseDialog({
           <input type="hidden" {...register("assetCode")} />
           <Input
             id="expense-title"
+            {...register("title")}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             onBlur={() => markTouched("title")}
             placeholder="e.g. Dinner at Terra Kulture"
-            aria-invalid={getError("title") ? true : undefined}
-            aria-describedby={getError("title") ? "expense-title-error" : undefined}
-            className={getError("title") ? "border-flamingo" : undefined}
+            aria-invalid={errors.title && (showErrors || touched.title) ? true : undefined}
+            aria-describedby={errors.title && (showErrors || touched.title) ? "expense-title-error" : undefined}
+            className={errors.title && (showErrors || touched.title) ? "border-flamingo" : undefined}
           />
-          {getError("title") && (
-            <p className="mt-1 text-xs font-bold text-flamingo-dark" role="alert">
-              {getError("title")}
-            </p>
+          {(showErrors || touched.title) && (
+            <FieldError id="expense-title-error">{errors.title?.message}</FieldError>
           )}
-          <FieldError id="expense-title-error">{getError("title")}</FieldError>
         </div>
         <div>
           <Label htmlFor="expense-description">Description (optional)</Label>
           <Textarea
             id="expense-description"
+            {...register("description")}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             onBlur={() => markTouched("description")}
             maxLength={500}
             rows={3}
             placeholder="Add details about this expense"
-            aria-invalid={getError("description") ? true : undefined}
-            aria-describedby={getError("description")
+            aria-invalid={errors.description && (showErrors || touched.description) ? true : undefined}
+            aria-describedby={errors.description && (showErrors || touched.description)
               ? "expense-description-error"
               : "expense-description-hint"}
-            className={getError("description") ? "border-flamingo" : undefined}
+            className={errors.description && (showErrors || touched.description) ? "border-flamingo" : undefined}
           />
-          {getError("description") && (
-            <p className="mt-1 text-xs font-bold text-flamingo-dark" role="alert">
-              {getError("description")}
-            </p>
+          {(showErrors || touched.description) && (
+            <FieldError id="expense-description-error">{errors.description?.message}</FieldError>
           )}
-          <FieldError id="expense-description-error">
-            {getError("description")}
-          </FieldError>
           <p id="expense-description-hint" className="mt-1 text-xs text-ink/60">
             Optional details, up to 500 characters.
           </p>
@@ -628,24 +603,23 @@ export function AddExpenseDialog({
                 );
               }
             }}
-            onBlur={() => {
+            onBlur={(e) => {
               // Settle a half-typed entry ("5.", ".5", "007") so the value that
               // is validated and submitted is the one on screen.
-              setAmount((current) => formatAmountInput(current));
+              const formatted = formatAmountInput(e.target.value);
+              setAmount(formatted);
               markTouched("amount");
+              register("amount").onBlur({ target: { name: "amount", value: formatted } });
             }}
             placeholder="0.00"
-            aria-invalid={getError("amount") ? true : undefined}
-            aria-describedby={getError("amount") ? "expense-amount-error" : undefined}
-            className={getError("amount") ? "border-flamingo" : undefined}
+            aria-invalid={errors.amount && (showErrors || touched.amount) ? true : undefined}
+            aria-describedby={errors.amount && (showErrors || touched.amount) ? "expense-amount-error" : undefined}
+            className={errors.amount && (showErrors || touched.amount) ? "border-flamingo" : undefined}
           />
-          {getError("amount") && (
-            <p className="mt-1 text-xs font-bold text-flamingo-dark" role="alert">
-              {getError("amount")}
-            </p>
+          {(showErrors || touched.amount) && (
+            <FieldError id="expense-amount-error">{errors.amount?.message}</FieldError>
           )}
-          <FieldError id="expense-amount-error">{getError("amount")}</FieldError>
-          {amountNotice && !getError("amount") && (
+          {amountNotice && !(errors.amount && (showErrors || touched.amount)) && (
             <p id="expense-amount-notice" className="mt-1 text-xs text-ink/70 font-body" aria-live="polite">
               {amountNotice}
             </p>
@@ -660,18 +634,17 @@ export function AddExpenseDialog({
           <Label htmlFor="expense-memo">Memo (optional)</Label>
           <Input
             id="expense-memo"
+            {...register("memo")}
             value={memo}
             onChange={(e) => setMemo(e.target.value)}
             onBlur={() => markTouched("memo")}
             placeholder={`${SETTLEMENT_MEMO_PREFIX}dinner-1a2b`}
             aria-describedby="expense-memo-hint"
-            aria-invalid={getError("memo") ? true : undefined}
-            className={getError("memo") ? "border-flamingo" : undefined}
+            aria-invalid={errors.memo && (showErrors || touched.memo) ? true : undefined}
+            className={errors.memo && (showErrors || touched.memo) ? "border-flamingo" : undefined}
           />
-          {getError("memo") ? (
-            <p id="expense-memo-hint" className="mt-1 text-xs font-bold text-flamingo-dark" role="alert">
-              {getError("memo")}
-            </p>
+          {errors.memo && (showErrors || touched.memo) ? (
+            <FieldError id="expense-memo-error">{errors.memo.message}</FieldError>
           ) : (
             <p id="expense-memo-hint" className="mt-1 text-xs text-ink/60">
               Reconciliation tag recorded on-chain. Format: {SETTLEMENT_MEMO_PREFIX} followed by letters,
@@ -684,12 +657,16 @@ export function AddExpenseDialog({
           <Label htmlFor="expense-asset">Asset</Label>
           <Select
             id="expense-asset"
+            {...register("assetCode")}
             value={assetKey}
-            onChange={(e) => selectAssetKey(e.target.value)}
+            onChange={(e) => {
+              selectAssetKey(e.target.value);
+              register("assetCode").onChange(e);
+            }}
             onBlur={() => markTouched("assetCode")}
-            aria-invalid={assetError ? true : undefined}
-            aria-describedby={assetError ? "expense-asset-error" : undefined}
-            className={assetError ? "border-flamingo" : undefined}
+            aria-invalid={errors.assetCode && (showErrors || touched.assetCode) ? true : undefined}
+            aria-describedby={errors.assetCode && (showErrors || touched.assetCode) ? "expense-asset-error" : undefined}
+            className={errors.assetCode && (showErrors || touched.assetCode) ? "border-flamingo" : undefined}
           >
             {SUPPORTED_ASSET_CODES.map((code) => (
               <option key={code} value={code}>
@@ -697,10 +674,8 @@ export function AddExpenseDialog({
               </option>
             ))}
           </Select>
-          {assetError && (
-            <p id="expense-asset-error" className="mt-1 text-xs font-bold text-flamingo-dark" role="alert">
-              {assetError}
-            </p>
+          {(showErrors || touched.assetCode) && (
+            <FieldError id="expense-asset-error">{errors.assetCode?.message}</FieldError>
           )}
         </div>
 
@@ -717,12 +692,9 @@ export function AddExpenseDialog({
           onChange={handleSplitChange}
         />
 
-        {getError("shares") && (
-          <p className="mt-1 text-xs font-bold text-flamingo-dark" role="alert">
-            {getError("shares")}
-          </p>
+        {(showErrors || touched.shares) && (
+           <FieldError id="expense-shares-error" badge="Split">{errors.shares?.message}</FieldError>
         )}
-        <FieldError id="expense-shares-error" badge="Split">{getError("shares")}</FieldError>
 
         <CurrencyTicker assetCode={asset.code} amount={amount || undefined} />
 
@@ -751,5 +723,6 @@ export function AddExpenseDialog({
         </div>
       </form>
     </Dialog>
+    </div>
   );
 }
